@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>담타 타이머</title>
+<meta name="description" content="공부 60분, 담타 10분. 담배 한 개비로 재는 집중 타이머.">
+<meta name="theme-color" content="#0e1116">
+<meta property="og:title" content="담타 타이머 🚬">
+<meta property="og:description" content="공부 60분, 담타 10분. 담배 한 개비로 재는 집중 타이머.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚬</text></svg>">
+<style>
+  /* ===== 기본 레이아웃 (다크 전용) ===== */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: clamp(18px, 4vh, 28px);
+    background: #0e1116; color: #fff;
+    font-family: system-ui, -apple-system, sans-serif;
+    transition: background .5s;
+    overflow: hidden; padding: 24px;
+    --ring: min(320px, 82vw);   /* 링 크기: 화면 좁으면 82vw로 줄어듦 */
+  }
+  /* 담타 모드일 때 배경을 더 짙게 */
+  body.break { background: #050608; }
+
+  /* ===== 모드 라벨 (공부 / 담타 pill) ===== */
+  #mode-label {
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 7px 18px 7px 14px; border-radius: 999px;
+    font-size: 14px; font-weight: 700; letter-spacing: 4px;
+    background: rgba(74,158,255,.12);
+    border: 1px solid rgba(74,158,255,.35);
+    color: #7db6ff; transition: background .4s, border-color .4s, color .4s;
+  }
+  #mode-label .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #4a9eff; box-shadow: 0 0 8px 2px rgba(74,158,255,.7);
+  }
+  body.running #mode-label .dot { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.45; transform:scale(1.5); } }
+  body.break #mode-label {
+    background: rgba(255,157,60,.12); border-color: rgba(255,157,60,.4); color: #ffb266;
+  }
+  body.break #mode-label .dot {
+    background: #ff9d3c; box-shadow: 0 0 8px 2px rgba(255,157,60,.7);
+  }
+
+  /* ===== 공부 모드: 원형 링 ===== */
+  #study-view {
+    position: relative; width: var(--ring); height: var(--ring);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #study-view svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+  #time {
+    font-size: clamp(46px, 15vw, 76px); font-weight: 700;
+    font-variant-numeric: tabular-nums; color: #dce6f5;
+  }
+
+  /* ===== 담타 모드: 가로 담배 ===== */
+  #break-view {
+    display: none; flex-direction: column; align-items: center; gap: 26px;
+  }
+  #break-view.enter { animation: slideUp .5s ease; }
+  @keyframes slideUp {
+    from { transform: translateY(70px); opacity: 0; }
+    to   { transform: none; opacity: 1; }
+  }
+  #break-time {
+    font-size: clamp(46px, 15vw, 76px); font-weight: 700;
+    font-variant-numeric: tabular-nums; color: #ff9d3c;
+  }
+  #cig-wrap { position: relative; width: 340px; height: 60px; }
+  @media (max-width: 400px) { #cig-wrap { transform: scale(.82); } }
+  /* 필터(무는 곳): 코르크색 + 종이 경계의 금색 밴드 라인 */
+  #filter {
+    position: absolute; left: 0; top: 20px; height: 20px; width: 46px;
+    background: #c99b5f; border-radius: 3px 0 0 3px;
+    box-shadow: inset 0 -3px 0 rgba(0,0,0,.12);
+  }
+  #filter::after {
+    content: ''; position: absolute; right: 0; top: 0; height: 100%; width: 10px;
+    background: repeating-linear-gradient(90deg, #a97e42 0 1.5px, transparent 1.5px 5px);
+  }
+  /* 종이(타는 부분): 오른쪽 끝이 줄어듦 */
+  #paper {
+    position: absolute; left: 46px; top: 20px; height: 20px; width: 294px;
+    background: #f4f4f4; border-radius: 0 3px 3px 0;
+    box-shadow: inset 0 -3px 0 rgba(0,0,0,.06);
+  }
+  /* 불씨: 이글거리는 글로우 */
+  #ember {
+    position: absolute; top: 19px; height: 22px; width: 9px; left: 340px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #ff4d24, #ffb347);
+    box-shadow: 0 0 14px 5px rgba(255,110,50,.75);
+    animation: ember-flicker 1.2s ease-in-out infinite;
+  }
+  @keyframes ember-flicker {
+    0%,100% { box-shadow: 0 0 12px 4px rgba(255,110,50,.65); }
+    50%     { box-shadow: 0 0 20px 8px rgba(255,150,70,.95); }
+  }
+  /* 연기: 여러 파티클이 모락모락 상승 (ember를 따라 이동) */
+  #smoke { position: absolute; top: 0; left: 340px; width: 10px; height: 20px; }
+  #smoke .p {
+    position: absolute; bottom: 12px; left: 0; width: 11px; height: 11px;
+    background: radial-gradient(circle, rgba(225,225,225,.5), transparent 70%);
+    border-radius: 50%; opacity: 0;
+    animation: rise 3.2s linear infinite;
+  }
+  #smoke .p:nth-child(2) { animation-delay: .5s;  --dx: -22px; }
+  #smoke .p:nth-child(3) { animation-delay: 1.0s; --dx: -10px; }
+  #smoke .p:nth-child(4) { animation-delay: 1.5s; --dx: -26px; }
+  #smoke .p:nth-child(5) { animation-delay: 2.0s; --dx: -14px; }
+  #smoke .p:nth-child(6) { animation-delay: 2.5s; --dx: -30px; }
+  #smoke .p:nth-child(7) { animation-delay: 3.0s; --dx: -6px;  }
+  @keyframes rise {
+    0%   { transform: translate(0,0) scale(.6); opacity: 0; }
+    18%  { opacity: .5; }
+    100% { transform: translate(var(--dx, -18px), -95px) scale(3.2); opacity: 0; }
+  }
+
+  /* ===== 컨트롤 ===== */
+  #controls { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .settings { color: #cfd6e0; font-size: 15px; }
+  .settings input {
+    width: 60px; font-size: 16px; padding: 8px; text-align: center;
+    background: #1b2430; color: #fff; border: 1px solid #2c3644; border-radius: 6px;
+  }
+  .btns { display: flex; gap: 10px; }
+  .btns button {
+    font-size: 16px; padding: 10px 20px; cursor: pointer;
+    background: #1b2430; color: #fff; border: 1px solid #2c3644; border-radius: 8px;
+    transition: background .2s;
+  }
+  .btns button:hover { background: #26313f; }
+  #startBtn { background: #2b6fd6; border-color: #2b6fd6; }
+  #startBtn:hover { background: #3a7fe6; }
+  body.break #startBtn { background: #d9761f; border-color: #d9761f; }
+
+  /* ===== 재떨이 카운터 ===== */
+  #ashtray { position: fixed; right: 22px; bottom: 22px; text-align: right; }
+  #bowl {
+    position: relative; width: 90px; height: 44px; margin-left: auto;
+    background: #20242c; border: 2px solid #3a3f4a;
+    border-radius: 0 0 45px 45px; overflow: hidden;
+  }
+  #count-num { font-size: 14px; margin-top: 6px; color: #fff; }
+  .butt {
+    position: absolute; width: 6px; height: 18px; background: #f2f2f2;
+    border-bottom: 5px solid #d9a441; border-radius: 2px;
+    transform-origin: bottom center; transform: rotate(var(--rot));
+  }
+  .butt.drop { animation: drop .4s ease-out; }
+  @keyframes drop {
+    0%   { transform: translateY(-40px) rotate(var(--rot)); opacity: 0; }
+    70%  { transform: translateY(3px)  rotate(var(--rot)); opacity: 1; }
+    100% { transform: translateY(0)    rotate(var(--rot)); opacity: 1; }
+  }
+  /* 재떨이로 날아가는 꽁초 (JS가 좌표 계산해 애니메이션) */
+  .fly-butt {
+    position: fixed; width: 8px; height: 22px; border-radius: 2px; z-index: 60;
+    background: linear-gradient(#f4f4f4 62%, #c99b5f 62%);
+    box-shadow: 0 2px 6px rgba(0,0,0,.4); pointer-events: none;
+  }
+
+  /* ===== 전환 wash 오버레이 ===== */
+  #wash {
+    position: fixed; inset: 0; background: #4a9eff; opacity: 0;
+    pointer-events: none; transition: opacity .35s;
+  }
+
+  /* ===== 화면 상단 연기 안개 (담타 진행할수록 짙어짐) ===== */
+  #haze {
+    position: fixed; top: 0; left: 0; right: 0; height: 48vh; z-index: 4;
+    background: linear-gradient(to bottom,
+      rgba(206,206,212,.32), rgba(206,206,212,.12) 55%, transparent);
+    opacity: 0; pointer-events: none; transition: opacity 1s ease;
+    filter: blur(3px);
+  }
+</style>
+</head>
+<body>
+  <div id="mode-label"><span class="dot"></span><span id="mode-text">대기</span></div>
+
+  <!-- 공부 모드: 원형 링 + 중앙 mm:ss -->
+  <div id="study-view">
+    <svg width="320" height="320" viewBox="0 0 320 320">
+      <circle id="ring-track" cx="160" cy="160" r="140" fill="none"
+              stroke="#1b2430" stroke-width="14"/>
+      <circle id="ring-progress" cx="160" cy="160" r="140" fill="none"
+              stroke="#4a9eff" stroke-width="14" stroke-linecap="round"
+              stroke-dasharray="879.6" stroke-dashoffset="0"/>
+    </svg>
+    <div id="time">60:00</div>
+  </div>
+
+  <!-- 담타 모드: 가로 담배 + 연기 -->
+  <div id="break-view">
+    <div id="break-time">10:00</div>
+    <div id="cig-wrap">
+      <div id="filter"></div>
+      <div id="paper"></div>
+      <div id="ember"></div>
+      <div id="smoke">
+        <span class="p"></span><span class="p"></span><span class="p"></span>
+        <span class="p"></span><span class="p"></span><span class="p"></span>
+        <span class="p"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 컨트롤 -->
+  <div id="controls">
+    <div class="settings">
+      공부 <input id="studyInput" type="number" min="0.1" step="0.1" value="60"> 분
+      &nbsp;/&nbsp;
+      담타 <input id="breakInput" type="number" min="0.1" step="0.1" value="10"> 분
+    </div>
+    <div class="btns">
+      <button id="startBtn">시작</button>
+      <button id="skipBtn">건너뛰기 ⏭</button>
+    </div>
+  </div>
+
+  <!-- 재떨이 -->
+  <div id="ashtray">
+    <div id="bowl"></div>
+    <div id="count-num">🚬 0개</div>
+  </div>
+
+  <!-- 상단 연기 안개 -->
+  <div id="haze"></div>
+
+  <!-- 전환 번쩍 -->
+  <div id="wash"></div>
+
+<script>
+  'use strict';
+
+  // ===== 전역 상태 =====
+  const state = {
+    mode: 'idle',            // 'idle' | 'study' | 'break'
+    running: false,
+    remainingMs: 60 * 60 * 1000,
+    studyMin: 60,
+    breakMin: 10,
+    count: 0,
+    endAt: 0,                // 현재 구간이 끝나는 절대 시각(ms, Date.now 기준)
+  };
+
+  const CIRC = 879.6;        // 링 원주 = 2 * π * 140
+  const FILTER_W = 46;       // 담배 필터(무는 곳) 길이(px) — 고정
+  const PAPER_FULL = 294;    // 종이(타는 부분) 최대 길이(px) = 340 - 46
+  const $ = (id) => document.getElementById(id);
+
+  // ===== 유틸 =====
+  function formatTime(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const m = String(Math.floor(total / 60)).padStart(2, '0');
+    const s = String(total % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+  function durationMs(mode) {
+    return (mode === 'study' ? state.studyMin : state.breakMin) * 60 * 1000;
+  }
+
+  // ===== localStorage (오늘 개수, 자정 리셋) =====
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+  function loadCount() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('damta') || '{}');
+      state.count = (raw.date === todayStr()) ? (raw.count || 0) : 0;  // 날짜 다르면 0
+    } catch { state.count = 0; }
+  }
+  function saveCount() {
+    localStorage.setItem('damta', JSON.stringify({ date: todayStr(), count: state.count }));
+  }
+
+  // ===== 재떨이: 꽁초 1개만 추가 (전체 재렌더 X) =====
+  function addButt(animated) {
+    const bowl = $('bowl');
+    if (bowl.childElementCount >= 20) return;       // 넘치면 그림만 멈춤(숫자는 계속 증가)
+    const b = document.createElement('div');
+    b.className = 'butt' + (animated ? ' drop' : '');
+    const x = 6 + Math.random() * 72;               // 그릇 안 랜덤 가로
+    const y = 2 + Math.random() * 16;               // 살짝 랜덤 깊이
+    const rot = Math.round(Math.random() * 50 - 25);// -25~25도 회전
+    b.style.left = x + 'px';
+    b.style.bottom = y + 'px';
+    b.style.setProperty('--rot', rot + 'deg');
+    bowl.appendChild(b);
+  }
+
+  // ===== 렌더 =====
+  // 담타 완주 시: 담배 위치에서 꽁초가 포물선 그리며 재떨이로 날아가 안착
+  function flyButtToAshtray() {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) { addButt(false); return; }   // 모션 최소화 설정이면 바로 추가
+    const from = $('filter').getBoundingClientRect();
+    const to = $('bowl').getBoundingClientRect();
+    const fly = document.createElement('div');
+    fly.className = 'fly-butt';
+    fly.style.left = from.left + 'px';
+    fly.style.top = from.top + 'px';
+    document.body.appendChild(fly);
+    const dx = (to.left + to.width / 2) - from.left;
+    const dy = (to.top + 12) - from.top;
+    const anim = fly.animate([
+      { transform: 'translate(0,0) rotate(0deg)', opacity: 1 },
+      { transform: `translate(${dx * 0.5}px, ${dy - 130}px) rotate(260deg)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${dx}px, ${dy}px) rotate(560deg)`, opacity: 0.85 }
+    ], { duration: 750, easing: 'cubic-bezier(.35,0,.5,1)' });
+    anim.onfinish = () => { fly.remove(); addButt(false); };  // 안착하면 재떨이에 꽁초 추가
+  }
+
+  function render() {
+    const isBreak = state.mode === 'break';
+    $('study-view').style.display = isBreak ? 'none' : 'flex';
+    $('break-view').style.display = isBreak ? 'flex' : 'none';
+    document.body.classList.toggle('break', isBreak);
+
+    $('mode-text').textContent =
+      state.mode === 'study' ? '공부' : isBreak ? '담타' : '대기';
+    document.body.classList.toggle('running', state.running);
+    $('startBtn').textContent = state.running ? '일시정지' : '시작';
+    $('count-num').textContent = `🚬 ${state.count}개`;
+
+    if (isBreak) {
+      // 담배 길이 = 남은 비율
+      $('break-time').textContent = formatTime(state.remainingMs);
+      const frac = clamp01(state.remainingMs / durationMs('break'));
+      const paperW = PAPER_FULL * frac;              // 종이가 타들어가며 짧아짐
+      const tip = FILTER_W + paperW;                 // 불씨(타는 끝) 위치
+      $('paper').style.width = paperW + 'px';
+      $('ember').style.left = tip + 'px';
+      $('smoke').style.left = tip + 'px';
+      // 담타가 진행될수록(남은 비율↓) 상단 안개가 짙어짐
+      $('haze').style.opacity = Math.min(1, (1 - frac) * 1.1).toFixed(2);
+    } else {
+      // 공부 링 = 남은 비율
+      $('time').textContent = formatTime(state.remainingMs);
+      const refMode = state.mode === 'idle' ? 'study' : state.mode;
+      const frac = clamp01(state.remainingMs / durationMs(refMode));
+      $('ring-progress').style.strokeDashoffset = CIRC * (1 - frac);
+      $('haze').style.opacity = '0';                 // 공부 모드에선 안개 걷힘
+    }
+  }
+  function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+  // ===== 종료 알림 (무음: 화면 번쩍 + 탭 제목) =====
+  function flashWash() {
+    const w = $('wash');
+    w.style.opacity = '0.85';
+    setTimeout(() => { w.style.opacity = '0'; }, 250);
+  }
+  function notify(next) {
+    document.title = next === 'break' ? '⏰ 담타 시간!' : '⏰ 공부 시간!';
+    flashWash();
+    setTimeout(() => { document.title = '담타 타이머'; }, 4000);
+  }
+
+  // ===== 모드 전환 / 컨트롤 =====
+  function switchMode(next) {
+    state.mode = next;
+    state.remainingMs = durationMs(next);
+    if (next === 'break') {
+      // 담배가 아래서 쓱 등장
+      const v = $('break-view');
+      v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
+    }
+    render();
+  }
+
+  function startPause() {
+    if (state.mode === 'idle') switchMode('study');  // 첫 시작
+    state.running = !state.running;
+    if (state.running) {
+      // 종료 시각(절대 시간)을 못 박음 → 화면 잠겨 JS가 멈춰도 복귀 시 정확히 반영
+      state.endAt = Date.now() + state.remainingMs;
+      requestAnimationFrame(tick);
+    }
+    render();
+  }
+
+  function skip() {
+    // 건너뛰기: 담타는 카운트 없이 즉시 다음 모드로
+    const next = state.mode === 'break' ? 'study' : 'break';
+    if (next === 'break') notify('break');
+    switchMode(next);
+    if (state.running) state.endAt = Date.now() + state.remainingMs;
+  }
+
+  function complete() {
+    // 시간이 0에 도달
+    if (state.mode === 'break') {
+      state.count += 1;      // 담타 완주 → +1
+      saveCount();
+      flyButtToAshtray();    // 꽁초가 재떨이로 날아가 안착
+      notify('study');
+      switchMode('study');
+    } else {
+      notify('break');
+      switchMode('break');
+    }
+    if (state.running) state.endAt = Date.now() + state.remainingMs;  // 다음 구간 종료 시각
+  }
+
+  // 남은 시간을 종료 시각 기준으로 갱신 (rAF 루프 / 화면 복귀 시 공용)
+  function advance() {
+    state.remainingMs = state.endAt - Date.now();
+    if (state.remainingMs <= 0) complete();
+    render();
+  }
+
+  function tick() {
+    if (!state.running) return;
+    advance();
+    requestAnimationFrame(tick);
+  }
+
+  // ===== 이벤트 연결 =====
+  $('startBtn').addEventListener('click', startPause);
+  $('skipBtn').addEventListener('click', skip);
+  $('studyInput').addEventListener('change', (e) => {
+    state.studyMin = Math.max(0.1, parseFloat(e.target.value) || 60);
+    // 아직 안 돌고 있으면 화면 시간도 갱신
+    if (state.mode === 'idle' || (state.mode === 'study' && !state.running)) switchMode('study');
+  });
+  $('breakInput').addEventListener('change', (e) => {
+    state.breakMin = Math.max(0.1, parseFloat(e.target.value) || 10);
+    if (state.mode === 'break' && !state.running) switchMode('break');
+  });
+  // 화면 잠금/백그라운드에서 돌아오면 즉시 남은 시간 재계산
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.running) advance();
+  });
+
+  // ===== 초기화 =====
+  loadCount();
+  for (let i = 0; i < Math.min(state.count, 20); i++) addButt(false); // 오늘 개수 복원(무애니)
+  render();
+</script>
+</body>
+</html>
